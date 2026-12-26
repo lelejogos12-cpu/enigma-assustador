@@ -1,193 +1,1310 @@
-name: Publicar Quem Sou Eu
+
+name: Build PAYSTATION 5 APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
-  deploy:
+  build:
+    name: Build PAYSTATION 5
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
+
     steps:
-      - name: Criar o jogo
-        run: |
-          mkdir site
-          cat > site/index.html <<'FIM'
-          <!doctype html>
-          <html lang="pt-BR">
-          <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Quem Sou Eu?</title>
-          <style>
-          body{margin:0;font:18px/1.4 system-ui,sans-serif;background:#2b1b5a;color:#fff}
-          main{max-width:440px;margin:auto;padding:16px}
-          h1{font-size:40px;text-align:center;color:#ffd23f;margin:12px 0}
-          .c{background:#fff;color:#222;border-radius:18px;padding:16px;margin:12px 0}
-          input,button{box-sizing:border-box;width:100%;font:inherit;padding:14px;margin:6px 0;border-radius:12px;border:2px solid #bbb}
-          button{background:#ff5d8f;border:0;color:#fff;font-weight:bold}
-          #msg{text-align:center;color:#ffd23f}
-          </style>
-          </head>
-          <body>
-          <main><h1>Quem Sou Eu?</h1><p id="msg"></p><div id="tela"></div></main>
-          <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-          <script>
-          const PRE='quemsoueu-fam-', $=id=>document.getElementById(id);
-          let peer, host, sala='', eu='', J=null, conns={}, pontos={}, visto='';
-          const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-          const limpa=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
-          const aviso=t=>$('msg').textContent=t;
+      - name: Download repository
+        uses: actions/checkout@v4
 
-          function inicio(){
-            $('tela').innerHTML='<div class="c"><input id="nome" maxlength="12" placeholder="Seu nome">'+
-            '<button onclick="criar()">Criar sala</button>'+
-            '<input id="cod" maxlength="4" inputmode="numeric" placeholder="Código da sala">'+
-            '<button onclick="entrar()">Entrar na sala</button></div>';
-          }
-          function pegaNome(){eu=$('nome').value.trim(); if(!eu) aviso('Escreva seu nome'); return eu}
-
-          function criar(){
-            if(!pegaNome()) return;
-            sala=String(1000+Math.floor(Math.random()*9000));
-            aviso('Criando sala...');
-            peer=new Peer(PRE+sala);
-            peer.on('open',()=>{
-              J={fase:'espera',jog:[{id:'host',nome:eu}],vez:0,nome:'',dicas:[],d:0,acertos:{},tentou:{}};
-              host=true; aviso(''); envia();
-            });
-            peer.on('error',()=>aviso('Não deu certo. Recarregue e tente de novo.'));
-            peer.on('connection',c=>{
-              c.on('data',m=>{
-                if(m.t==='oi'){
-                  const nome=String(m.nome).slice(0,12);
-                  if(J.jog.length>=5) return c.send({erro:'A sala já tem 5 pessoas'});
-                  if(J.jog.some(p=>limpa(p.nome)===limpa(nome))) return c.send({erro:'Esse nome já está na sala'});
-                  conns[c.peer]=c; J.jog.push({id:c.peer,nome}); envia();
-                } else if(conns[c.peer]) acao(c.peer,m);
-              });
-              c.on('close',()=>sai(c.peer));
-            });
-          }
-
-          function entrar(){
-            if(!pegaNome()) return;
-            sala=$('cod').value.trim();
-            aviso('Entrando...');
-            peer=new Peer();
-            peer.on('open',()=>{
-              const c=peer.connect(PRE+sala,{reliable:true});
-              host=false; conns.h=c;
-              c.on('open',()=>c.send({t:'oi',nome:eu}));
-              c.on('data',v=>{ if(v.erro) return aviso(v.erro); aviso(''); mostra(v) });
-              c.on('close',()=>aviso('A sala fechou. Recarregue a página.'));
-            });
-            peer.on('error',()=>aviso('Sala não encontrada. Recarregue e confira o código.'));
-          }
-
-          const faz=m=>host?acao('host',m):conns.h.send(m);
-
-          function acao(id,m){
-            const chefe=J.jog[J.vez].id;
-            if(m.t==='comecar'&&id==='host'&&J.jog.length>1) J.fase='escolher';
-            if(m.t==='segredo'&&id===chefe&&J.fase==='escolher'){
-              Object.assign(J,{nome:m.nome,dicas:m.dicas,d:0,acertos:{},tentou:{},fase:'jogar'});
-            }
-            if(m.t==='palpite'&&id!==chefe&&J.fase==='jogar'&&!J.acertos[id]&&!J.tentou[id]){
-              if(limpa(m.p)===limpa(J.nome)){
-                J.acertos[id]=3-J.d; soma(id,3-J.d);
-              } else J.tentou[id]=m.p;
-              confere();
-            }
-            if(m.t==='pular'&&id===chefe&&J.fase==='jogar') avanca();
-            if(m.t==='proximo'&&(id==='host'||id===chefe)&&J.fase==='fim') proxima((J.vez+1)%J.jog.length);
-            envia();
-          }
-          function soma(id,n){const p=J.jog.find(x=>x.id===id); pontos[p.nome]=(pontos[p.nome]||0)+n}
-          function confere(){
-            const faltam=J.jog.filter((p,i)=>i!==J.vez&&!J.acertos[p.id]);
-            if(!faltam.length) fim();
-            else if(faltam.every(p=>J.tentou[p.id])) avanca();
-          }
-          function avanca(){ if(J.d>=2) return fim(); J.d++; J.tentou={} }
-          function fim(){ J.fase='fim'; if(Object.keys(J.acertos).length) soma(J.jog[J.vez].id,1) }
-          function proxima(v){ J.vez=v; J.fase=J.jog.length>1?'escolher':'espera' }
-
-          function sai(id){
-            const i=J.jog.findIndex(p=>p.id===id);
-            if(i<0) return;
-            const eraChefe=i===J.vez;
-            J.jog.splice(i,1); delete conns[id];
-            if(i<J.vez) J.vez--;
-            if(eraChefe||J.jog.length<2) proxima(J.vez%J.jog.length);
-            else if(J.fase==='jogar') confere();
-            envia();
-          }
-
-          function visao(id){
-            const revela=J.fase==='fim'||id===J.jog[J.vez].id;
-            return {sala,id,fase:J.fase,chefe:J.jog[J.vez],nome:revela?J.nome:'',
-              dicas:J.fase==='fim'?J.dicas:J.dicas.slice(0,J.d+1),
-              acertou:J.acertos[id]||0,tentou:J.tentou[id]||'',
-              placar:J.jog.map(p=>[p.nome,pontos[p.nome]||0])};
-          }
-          function envia(){
-            for(const p of J.jog) if(p.id!=='host') conns[p.id].send(visao(p.id));
-            mostra(visao('host'));
-          }
-
-          function mostra(v){
-            const chefe=v.id===v.chefe.id, lider=v.id==='host';
-            let h='';
-            const dicas=v.dicas.map((d,i)=>'<p><b>Dica '+(i+1)+':</b> '+esc(d)+'</p>').join('');
-            if(v.fase==='espera'){
-              h='<p>Código da sala</p><h2>'+v.sala+'</h2><p>'+v.placar.length+' de 5 na sala</p>'+
-                (lider?'<button onclick="faz({t:\'comecar\'})">Começar</button>':'<p>Esperando começar...</p>');
-            } else if(v.fase==='escolher'){
-              h=chefe?'<h3>Sua vez de escolher</h3><input id="s" placeholder="Personagem (segredo)">'+
-                '<input id="d1" placeholder="Dica 1 (difícil)"><input id="d2" placeholder="Dica 2 (média)">'+
-                '<input id="d3" placeholder="Dica 3 (fácil)"><button onclick="segredo()">Valendo!</button>'
-                :'<p>'+esc(v.chefe.nome)+' está escolhendo o personagem...</p>';
-            } else if(v.fase==='jogar'){
-              h=dicas;
-              if(chefe) h+='<p>Segredo: <b>'+esc(v.nome)+'</b></p><button onclick="faz({t:\'pular\'})">Liberar próxima dica</button>';
-              else if(v.acertou) h+='<h3>Acertou! +'+v.acertou+'</h3>';
-              else if(v.tentou) h+='<p>Não é "'+esc(v.tentou)+'". Espere os outros.</p>';
-              else h+='<input id="p" placeholder="Quem é?"><button onclick="palpite()">Responder</button>';
-            } else {
-              h='<p>O personagem era</p><h2>'+esc(v.nome)+'</h2>'+dicas+
-                (lider||chefe?'<button onclick="faz({t:\'proximo\'})">Próxima rodada</button>':'');
-            }
-            h='<div class="c">'+h+'</div><div class="c"><b>Placar</b>'+
-              v.placar.map(p=>'<div>'+esc(p[0])+': '+p[1]+'</div>').join('')+'</div>';
-            if(h===visto) return;
-            const guarda={};
-            document.querySelectorAll('#tela input').forEach(i=>guarda[i.id]=i.value);
-            $('tela').innerHTML=visto=h;
-            for(const k in guarda) if($(k)) $(k).value=v.fase==='fim'?'':guarda[k];
-          }
-          function segredo(){
-            const [nome,...dicas]=['s','d1','d2','d3'].map(k=>$(k).value.trim());
-            if(!nome||dicas.some(d=>!d)) return aviso('Preencha o personagem e as 3 dicas');
-            aviso(''); faz({t:'segredo',nome,dicas});
-          }
-          function palpite(){const p=$('p').value.trim(); if(p) faz({t:'palpite',p})}
-          inicio();
-          </script>
-          </body>
-          </html>
-          FIM
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - name: Install Java
+        uses: actions/setup-java@v4
         with:
-          path: site
-      - id: pages
-        uses: actions/deploy-pages@v4
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Generate Android project
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p app/src/main/java/com/paystation5/app
+          mkdir -p app/src/main/res/values
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "PAYSTATION5"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+
+          android {
+              namespace = "com.paystation5.app"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.paystation5.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.activity:activity-compose:1.10.0")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.ui:ui-graphics")
+              implementation("androidx.compose.ui:ui-tooling-preview")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.compose.material:material-icons-extended")
+
+              implementation("io.coil-kt:coil-compose:2.7.0")
+
+              debugImplementation("androidx.compose.ui:ui-tooling")
+          }
+          EOF
+
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:statusBarColor">#080D1A</item>
+                  <item name="android:navigationBarColor">#080D1A</item>
+                  <item name="android:windowLightStatusBar">false</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+
+              <application
+                  android:allowBackup="true"
+                  android:label="PAYSTATION 5"
+                  android:theme="@style/AppTheme"
+                  android:supportsRtl="true">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/paystation5/app/MainActivity.kt <<'EOF'
+          package com.paystation5.app
+
+          import android.content.Context
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Bundle
+          import android.widget.Toast
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.rememberLauncherForActivityResult
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.animation.animateContentSize
+          import androidx.compose.animation.core.animateFloatAsState
+          import androidx.compose.foundation.*
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material.icons.Icons
+          import androidx.compose.material.icons.filled.*
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.*
+          import androidx.compose.ui.graphics.*
+          import androidx.compose.ui.layout.ContentScale
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.*
+          import coil.compose.AsyncImage
+          import org.json.JSONArray
+          import org.json.JSONObject
+
+          private val BG = Color(0xFF080D1A)
+          private val PANEL = Color(0xFF151F35)
+          private val BLUE = Color(0xFF4DA6FF)
+          private val WHITE = Color(0xFFF5F7FF)
+          private val MUTED = Color(0xFF9BAAC3)
+
+          data class Game(
+              val id: Long,
+              val name: String,
+              val description: String,
+              val cover: String,
+              val background: String,
+              val packageName: String,
+              val favorite: Boolean
+          )
+
+          class MainActivity : ComponentActivity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = android.graphics.Color.rgb(8,13,26)
+                  window.navigationBarColor = android.graphics.Color.rgb(8,13,26)
+
+                  setContent {
+                      Paystation()
+                  }
+              }
+          }
+
+          private fun loadGames(context: Context): List<Game> {
+              val raw = context.getSharedPreferences("ps5", 0)
+                  .getString("games", "[]") ?: "[]"
+
+              return try {
+                  val array = JSONArray(raw)
+
+                  (0 until array.length()).map { i ->
+                      val o = array.getJSONObject(i)
+
+                      Game(
+                          o.optLong("id"),
+                          o.optString("name"),
+                          o.optString("description"),
+                          o.optString("cover"),
+                          o.optString("background"),
+                          o.optString("packageName"),
+                          o.optBoolean("favorite")
+                      )
+                  }
+              } catch (_: Exception) {
+                  emptyList()
+              }
+          }
+
+          private fun saveGames(context: Context, games: List<Game>) {
+              val array = JSONArray()
+
+              games.forEach { g ->
+                  array.put(JSONObject().apply {
+                      put("id", g.id)
+                      put("name", g.name)
+                      put("description", g.description)
+                      put("cover", g.cover)
+                      put("background", g.background)
+                      put("packageName", g.packageName)
+                      put("favorite", g.favorite)
+                  })
+              }
+
+              context.getSharedPreferences("ps5", 0)
+                  .edit()
+                  .putString("games", array.toString())
+                  .apply()
+          }
+
+          @Composable
+          fun Paystation() {
+              val context = LocalContext.current
+
+              var games by remember {
+                  mutableStateOf(loadGames(context))
+              }
+
+              var selectedId by remember {
+                  mutableLongStateOf(games.firstOrNull()?.id ?: -1L)
+              }
+
+              var page by remember { mutableStateOf("home") }
+              var addDialog by remember { mutableStateOf(false) }
+              var settingsDialog by remember { mutableStateOf(false) }
+
+              var username by remember {
+                  mutableStateOf(
+                      context.getSharedPreferences("ps5", 0)
+                          .getString("username", "Player") ?: "Player"
+                  )
+              }
+
+              var sounds by remember {
+                  mutableStateOf(
+                      context.getSharedPreferences("ps5", 0)
+                          .getBoolean("sounds", true)
+                  )
+              }
+
+              val selected = games.firstOrNull { it.id == selectedId }
+
+              fun updateGames(list: List<Game>) {
+                  games = list
+                  saveGames(context, list)
+
+                  if (list.none { it.id == selectedId }) {
+                      selectedId = list.firstOrNull()?.id ?: -1L
+                  }
+              }
+
+              MaterialTheme(
+                  colorScheme = darkColorScheme(
+                      primary = BLUE,
+                      background = BG,
+                      surface = PANEL,
+                      onPrimary = BG,
+                      onBackground = WHITE,
+                      onSurface = WHITE
+                  )
+              ) {
+                  Box(Modifier.fillMaxSize().background(BG)) {
+
+                      if (selected?.background?.isNotBlank() == true) {
+                          AsyncImage(
+                              model = selected.background,
+                              contentDescription = null,
+                              modifier = Modifier.fillMaxSize().alpha(0.18f),
+                              contentScale = ContentScale.Crop
+                          )
+                      }
+
+                      Box(
+                          Modifier.fillMaxSize().background(
+                              Brush.verticalGradient(
+                                  listOf(
+                                      Color(0xBB080D1A),
+                                      BG,
+                                      BG
+                                  )
+                              )
+                          )
+                      )
+
+                      Column(
+                          Modifier.fillMaxSize().statusBarsPadding()
+                      ) {
+                          Header(
+                              username,
+                              onProfile = { page = "profile" },
+                              onSettings = { settingsDialog = true }
+                          )
+
+                          when (page) {
+                              "home" -> HomePage(
+                                  games,
+                                  selectedId,
+                                  { selectedId = it },
+                                  { page = "detail" },
+                                  { addDialog = true },
+                                  { page = "library" }
+                              )
+
+                              "library" -> LibraryPage(
+                                  games,
+                                  { selectedId = it; page = "detail" },
+                                  { addDialog = true },
+                                  { id ->
+                                      updateGames(games.filterNot { it.id == id })
+                                  }
+                              )
+
+                              "detail" -> {
+                                  if (selected != null) {
+                                      DetailPage(
+                                          selected,
+                                          onBack = { page = "home" },
+                                          onLaunch = {
+                                              launchGame(context, selected.packageName)
+                                          },
+                                          onFavorite = {
+                                              updateGames(
+                                                  games.map {
+                                                      if (it.id == selected.id)
+                                                          it.copy(favorite = !it.favorite)
+                                                      else it
+                                                  }
+                                              )
+                                          },
+                                          onDelete = {
+                                              updateGames(
+                                                  games.filterNot { it.id == selected.id }
+                                              )
+                                              page = "home"
+                                          }
+                                      )
+                                  }
+                              }
+
+                              "profile" -> ProfilePage(
+                                  username,
+                                  games,
+                                  onBack = { page = "home" },
+                                  onSave = {
+                                      username = it
+                                      context.getSharedPreferences("ps5", 0)
+                                          .edit()
+                                          .putString("username", it)
+                                          .apply()
+                                  }
+                              )
+                          }
+
+                          Spacer(Modifier.weight(1f))
+
+                          BottomBar(
+                              page,
+                              { page = "home" },
+                              { page = "library" },
+                              { page = "profile" },
+                              { settingsDialog = true }
+                          )
+                      }
+                  }
+              }
+
+              if (addDialog) {
+                  AddGameDialog(
+                      onDismiss = { addDialog = false },
+                      onSave = { name, description, cover, background, packageName ->
+                          val game = Game(
+                              System.currentTimeMillis(),
+                              name,
+                              description,
+                              cover,
+                              background,
+                              packageName,
+                              false
+                          )
+
+                          updateGames(games + game)
+                          selectedId = game.id
+                          addDialog = false
+                      }
+                  )
+              }
+
+              if (settingsDialog) {
+                  AlertDialog(
+                      onDismissRequest = { settingsDialog = false },
+                      containerColor = PANEL,
+                      title = {
+                          Text("Configurações", color = WHITE)
+                      },
+                      text = {
+                          Column {
+                              Row(
+                                  Modifier.fillMaxWidth(),
+                                  verticalAlignment = Alignment.CenterVertically,
+                                  horizontalArrangement = Arrangement.SpaceBetween
+                              ) {
+                                  Text("Sons da interface", color = WHITE)
+                                  Switch(
+                                      checked = sounds,
+                                      onCheckedChange = {
+                                          sounds = it
+                                          context.getSharedPreferences("ps5", 0)
+                                              .edit().putBoolean("sounds", it).apply()
+                                      }
+                                  )
+                              }
+
+                              Spacer(Modifier.height(15.dp))
+
+                              Text(
+                                  "PAYSTATION 5 — Projeto independente.",
+                                  color = MUTED,
+                                  fontSize = 12.sp
+                              )
+
+                              Spacer(Modifier.height(8.dp))
+
+                              Text(
+                                  "PlayStation e PS5 são marcas da Sony Interactive Entertainment. Este aplicativo não é oficial nem afiliado à Sony.",
+                                  color = MUTED,
+                                  fontSize = 11.sp
+                              )
+                          }
+                      },
+                      confirmButton = {
+                          TextButton(onClick = { settingsDialog = false }) {
+                              Text("Fechar", color = BLUE)
+                          }
+                      }
+                  )
+              }
+          }
+
+          @Composable
+          private fun Header(
+              username: String,
+              onProfile: () -> Unit,
+              onSettings: () -> Unit
+          ) {
+              Row(
+                  Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Column(Modifier.weight(1f)) {
+                      Text(
+                          "PAYSTATION",
+                          color = WHITE,
+                          fontSize = 12.sp,
+                          letterSpacing = 4.sp,
+                          fontWeight = FontWeight.Bold
+                      )
+
+                      Text(
+                          "5",
+                          color = BLUE,
+                          fontSize = 30.sp,
+                          fontWeight = FontWeight.ExtraBold
+                      )
+                  }
+
+                  Text(
+                      "GAMES",
+                      color = MUTED,
+                      fontSize = 11.sp,
+                      letterSpacing = 2.sp
+                  )
+
+                  Spacer(Modifier.width(12.dp))
+
+                  Box(
+                      Modifier.size(38.dp)
+                          .clip(CircleShape)
+                          .background(PANEL)
+                          .clickable { onProfile() },
+                      contentAlignment = Alignment.Center
+                  ) {
+                      Text(username.take(1).uppercase(), color = WHITE)
+                  }
+
+                  IconButton(onClick = onSettings) {
+                      Icon(Icons.Default.Settings, null, tint = WHITE)
+                  }
+              }
+          }
+
+          @Composable
+          private fun HomePage(
+              games: List<Game>,
+              selectedId: Long,
+              onSelect: (Long) -> Unit,
+              onDetails: () -> Unit,
+              onAdd: () -> Unit,
+              onLibrary: () -> Unit
+          ) {
+              val selected = games.firstOrNull { it.id == selectedId }
+
+              Column(
+                  Modifier.fillMaxWidth()
+                      .verticalScroll(rememberScrollState())
+                      .padding(top = 16.dp)
+              ) {
+                  Text(
+                      "BEM-VINDO DE VOLTA",
+                      color = MUTED,
+                      fontSize = 11.sp,
+                      letterSpacing = 2.sp,
+                      modifier = Modifier.padding(horizontal = 22.dp)
+                  )
+
+                  Text(
+                      "Sua próxima aventura.",
+                      color = WHITE,
+                      fontSize = 27.sp,
+                      fontWeight = FontWeight.Light,
+                      modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)
+                  )
+
+                  Spacer(Modifier.height(22.dp))
+
+                  Text(
+                      "JOGADOS RECENTEMENTE",
+                      color = MUTED,
+                      fontSize = 11.sp,
+                      letterSpacing = 2.sp,
+                      modifier = Modifier.padding(horizontal = 22.dp)
+                  )
+
+                  Spacer(Modifier.height(14.dp))
+
+                  if (games.isEmpty()) {
+                      EmptyLibrary(onAdd)
+                  } else {
+                      Row(
+                          Modifier.fillMaxWidth()
+                              .horizontalScroll(rememberScrollState())
+                              .padding(horizontal = 18.dp),
+                          horizontalArrangement = Arrangement.spacedBy(12.dp)
+                      ) {
+                          games.forEach { game ->
+                              val active = game.id == selectedId
+
+                              val scale by animateFloatAsState(
+                                  if (active) 1f else 0.94f,
+                                  label = "selection"
+                              )
+
+                              Column(
+                                  Modifier.width(142.dp)
+                                      .scale(scale)
+                                      .clickable { onSelect(game.id) }
+                              ) {
+                                  Box(
+                                      Modifier.fillMaxWidth()
+                                          .height(190.dp)
+                                          .clip(RoundedCornerShape(14.dp))
+                                          .border(
+                                              if (active) 2.dp else 1.dp,
+                                              if (active) BLUE else Color.White.copy(alpha = 0.12f),
+                                              RoundedCornerShape(14.dp)
+                                          )
+                                          .background(PANEL)
+                                  ) {
+                                      if (game.cover.isNotBlank()) {
+                                          AsyncImage(
+                                              game.cover,
+                                              game.name,
+                                              Modifier.fillMaxSize(),
+                                              contentScale = ContentScale.Crop
+                                          )
+                                      } else {
+                                          Box(
+                                              Modifier.fillMaxSize().background(
+                                                  Brush.linearGradient(
+                                                      listOf(
+                                                          Color(0xFF244D7C),
+                                                          Color(0xFF11182A)
+                                                      )
+                                                  )
+                                              ),
+                                              contentAlignment = Alignment.Center
+                                          ) {
+                                              Icon(
+                                                  Icons.Default.SportsEsports,
+                                                  null,
+                                                  tint = BLUE,
+                                                  modifier = Modifier.size(48.dp)
+                                              )
+                                          }
+                                      }
+
+                                      if (game.favorite) {
+                                          Icon(
+                                              Icons.Default.Favorite,
+                                              null,
+                                              tint = Color(0xFFFF6688),
+                                              modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                                          )
+                                      }
+                                  }
+
+                                  Text(
+                                      game.name,
+                                      color = WHITE,
+                                      fontSize = 13.sp,
+                                      fontWeight = FontWeight.SemiBold,
+                                      maxLines = 1,
+                                      overflow = TextOverflow.Ellipsis,
+                                      modifier = Modifier.padding(top = 9.dp)
+                                  )
+                              }
+                          }
+
+                          Column(
+                              Modifier.width(142.dp)
+                                  .height(190.dp)
+                                  .clip(RoundedCornerShape(14.dp))
+                                  .background(PANEL)
+                                  .clickable { onAdd() },
+                              horizontalAlignment = Alignment.CenterHorizontally,
+                              verticalArrangement = Arrangement.Center
+                          ) {
+                              Icon(Icons.Default.Add, null, tint = BLUE, modifier = Modifier.size(38.dp))
+                              Text("Adicionar jogo", color = WHITE, fontSize = 13.sp)
+                          }
+                      }
+                  }
+
+                  Spacer(Modifier.height(28.dp))
+
+                  if (selected != null) {
+                      Text(
+                          "EM DESTAQUE",
+                          color = MUTED,
+                          fontSize = 11.sp,
+                          letterSpacing = 2.sp,
+                          modifier = Modifier.padding(horizontal = 22.dp)
+                      )
+
+                      Spacer(Modifier.height(10.dp))
+
+                      Card(
+                          modifier = Modifier.fillMaxWidth()
+                              .padding(horizontal = 18.dp)
+                              .clickable { onDetails() },
+                          shape = RoundedCornerShape(20.dp),
+                          colors = CardDefaults.cardColors(containerColor = PANEL)
+                      ) {
+                          Row(
+                              Modifier.padding(16.dp),
+                              verticalAlignment = Alignment.CenterVertically
+                          ) {
+                              if (selected.cover.isNotBlank()) {
+                                  AsyncImage(
+                                      selected.cover,
+                                      null,
+                                      Modifier.size(86.dp, 112.dp).clip(RoundedCornerShape(10.dp)),
+                                      contentScale = ContentScale.Crop
+                                  )
+                              } else {
+                                  Box(
+                                      Modifier.size(86.dp, 112.dp)
+                                          .clip(RoundedCornerShape(10.dp))
+                                          .background(Color(0xFF244D7C)),
+                                      contentAlignment = Alignment.Center
+                                  ) {
+                                      Icon(Icons.Default.SportsEsports, null, tint = WHITE)
+                                  }
+                              }
+
+                              Spacer(Modifier.width(15.dp))
+
+                              Column(Modifier.weight(1f)) {
+                                  Text(selected.name, color = WHITE, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+
+                                  Text(
+                                      selected.description.ifBlank { "Sua próxima aventura começa aqui." },
+                                      color = MUTED,
+                                      fontSize = 12.sp,
+                                      maxLines = 3
+                                  )
+
+                                  Spacer(Modifier.height(12.dp))
+
+                                  Button(
+                                      onClick = onDetails,
+                                      colors = ButtonDefaults.buttonColors(containerColor = BLUE)
+                                  ) {
+                                      Text("VER JOGO", color = BG, fontWeight = FontWeight.Bold)
+                                  }
+                              }
+                          }
+                      }
+                  }
+
+                  Spacer(Modifier.height(24.dp))
+
+                  Row(
+                      Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      Column(Modifier.weight(1f)) {
+                          Text("SUA COLEÇÃO", color = WHITE, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                          Text("${games.size} jogos na biblioteca", color = MUTED, fontSize = 12.sp)
+                      }
+
+                      TextButton(onClick = onLibrary) {
+                          Text("VER TUDO", color = BLUE)
+                      }
+                  }
+
+                  Spacer(Modifier.height(20.dp))
+              }
+          }
+
+          @Composable
+          private fun EmptyLibrary(onAdd: () -> Unit) {
+              Column(
+                  Modifier.fillMaxWidth()
+                      .padding(horizontal = 20.dp)
+                      .clip(RoundedCornerShape(18.dp))
+                      .background(PANEL)
+                      .padding(26.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                  Icon(Icons.Default.LibraryAdd, null, tint = BLUE, modifier = Modifier.size(48.dp))
+
+                  Spacer(Modifier.height(12.dp))
+
+                  Text("Sua biblioteca está vazia", color = WHITE, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+
+                  Text("Adicione capas e crie sua coleção pessoal.", color = MUTED, fontSize = 13.sp)
+
+                  Spacer(Modifier.height(16.dp))
+
+                  Button(
+                      onClick = onAdd,
+                      colors = ButtonDefaults.buttonColors(containerColor = BLUE)
+                  ) {
+                      Text("ADICIONAR JOGO", color = BG)
+                  }
+              }
+          }
+
+          @Composable
+          private fun LibraryPage(
+              games: List<Game>,
+              onSelect: (Long) -> Unit,
+              onAdd: () -> Unit,
+              onDelete: (Long) -> Unit
+          ) {
+              Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Column(Modifier.weight(1f)) {
+                          Text("Biblioteca", color = WHITE, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                          Text("${games.size} jogos adicionados", color = MUTED, fontSize = 12.sp)
+                      }
+
+                      Button(
+                          onClick = onAdd,
+                          colors = ButtonDefaults.buttonColors(containerColor = BLUE)
+                      ) {
+                          Icon(Icons.Default.Add, null, tint = BG)
+                          Text("Adicionar", color = BG)
+                      }
+                  }
+
+                  Spacer(Modifier.height(16.dp))
+
+                  if (games.isEmpty()) {
+                      EmptyLibrary(onAdd)
+                  } else {
+                      LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                          items(games, key = { it.id }) { game ->
+                              Row(
+                                  Modifier.fillMaxWidth()
+                                      .clip(RoundedCornerShape(14.dp))
+                                      .background(PANEL)
+                                      .clickable { onSelect(game.id) }
+                                      .padding(10.dp),
+                                  verticalAlignment = Alignment.CenterVertically
+                              ) {
+                                  if (game.cover.isNotBlank()) {
+                                      AsyncImage(
+                                          game.cover,
+                                          null,
+                                          Modifier.size(58.dp, 72.dp).clip(RoundedCornerShape(8.dp)),
+                                          contentScale = ContentScale.Crop
+                                      )
+                                  } else {
+                                      Box(
+                                          Modifier.size(58.dp, 72.dp)
+                                              .clip(RoundedCornerShape(8.dp))
+                                              .background(Color(0xFF244D7C)),
+                                          contentAlignment = Alignment.Center
+                                      ) {
+                                          Icon(Icons.Default.SportsEsports, null, tint = WHITE)
+                                      }
+                                  }
+
+                                  Spacer(Modifier.width(12.dp))
+
+                                  Column(Modifier.weight(1f)) {
+                                      Text(game.name, color = WHITE, fontWeight = FontWeight.Bold)
+                                      Text(
+                                          game.description.ifBlank { "Toque para ver detalhes" },
+                                          color = MUTED,
+                                          fontSize = 11.sp,
+                                          maxLines = 2
+                                      )
+                                  }
+
+                                  IconButton(onClick = { onDelete(game.id) }) {
+                                      Icon(Icons.Default.Delete, null, tint = MUTED)
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun DetailPage(
+              game: Game,
+              onBack: () -> Unit,
+              onLaunch: () -> Unit,
+              onFavorite: () -> Unit,
+              onDelete: () -> Unit
+          ) {
+              Column(
+                  Modifier.fillMaxSize()
+                      .verticalScroll(rememberScrollState())
+                      .padding(horizontal = 20.dp)
+              ) {
+                  TextButton(onClick = onBack) {
+                      Icon(Icons.Default.ArrowBack, null, tint = BLUE)
+                      Text(" VOLTAR", color = BLUE)
+                  }
+
+                  Box(
+                      Modifier.fillMaxWidth()
+                          .height(220.dp)
+                          .clip(RoundedCornerShape(20.dp))
+                          .background(PANEL)
+                  ) {
+                      val art = game.background.ifBlank { game.cover }
+
+                      if (art.isNotBlank()) {
+                          AsyncImage(
+                              art,
+                              null,
+                              Modifier.fillMaxSize(),
+                              contentScale = ContentScale.Crop
+                          )
+                      }
+
+                      Box(
+                          Modifier.fillMaxSize().background(
+                              Brush.verticalGradient(
+                                  listOf(Color.Transparent, BG.copy(alpha = 0.9f))
+                              )
+                          )
+                      )
+
+                      Text(
+                          game.name,
+                          color = WHITE,
+                          fontSize = 25.sp,
+                          fontWeight = FontWeight.ExtraBold,
+                          modifier = Modifier.align(Alignment.BottomStart).padding(18.dp)
+                      )
+                  }
+
+                  Spacer(Modifier.height(18.dp))
+
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Text(
+                          game.name,
+                          color = WHITE,
+                          fontSize = 24.sp,
+                          fontWeight = FontWeight.Bold,
+                          modifier = Modifier.weight(1f)
+                      )
+
+                      IconButton(onClick = onFavorite) {
+                          Icon(
+                              if (game.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                              null,
+                              tint = if (game.favorite) Color(0xFFFF6688) else WHITE
+                          )
+                      }
+                  }
+
+                  Text(
+                      game.description.ifBlank { "Adicione uma descrição para este jogo." },
+                      color = MUTED,
+                      fontSize = 14.sp
+                  )
+
+                  Spacer(Modifier.height(20.dp))
+
+                  Button(
+                      onClick = onLaunch,
+                      modifier = Modifier.fillMaxWidth(),
+                      colors = ButtonDefaults.buttonColors(containerColor = BLUE),
+                      shape = RoundedCornerShape(12.dp)
+                  ) {
+                      Text("INICIAR JOGO", color = BG, fontWeight = FontWeight.Bold)
+                  }
+
+                  Spacer(Modifier.height(12.dp))
+
+                  OutlinedButton(
+                      onClick = onDelete,
+                      modifier = Modifier.fillMaxWidth()
+                  ) {
+                      Icon(Icons.Default.Delete, null, tint = MUTED)
+                      Text(" Remover da biblioteca", color = MUTED)
+                  }
+
+                  Spacer(Modifier.height(25.dp))
+
+                  Text("TROFÉUS", color = WHITE, fontWeight = FontWeight.Bold)
+
+                  Text(
+                      "Este simulador não acessa a PlayStation Network. Os troféus podem ser adicionados em uma futura versão.",
+                      color = MUTED,
+                      fontSize = 12.sp
+                  )
+              }
+          }
+
+          @Composable
+          private fun ProfilePage(
+              username: String,
+              games: List<Game>,
+              onBack: () -> Unit,
+              onSave: (String) -> Unit
+          ) {
+              var name by remember(username) { mutableStateOf(username) }
+
+              Column(
+                  Modifier.fillMaxSize()
+                      .verticalScroll(rememberScrollState())
+                      .padding(horizontal = 22.dp)
+              ) {
+                  TextButton(onClick = onBack) {
+                      Icon(Icons.Default.ArrowBack, null, tint = BLUE)
+                      Text(" VOLTAR", color = BLUE)
+                  }
+
+                  Box(
+                      Modifier.size(78.dp)
+                          .clip(CircleShape)
+                          .background(Brush.linearGradient(listOf(BLUE, Color(0xFF765DCE))),
+                          ),
+                      contentAlignment = Alignment.Center
+                  ) {
+                      Text(username.take(1).uppercase(), color = WHITE, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                  }
+
+                  Spacer(Modifier.height(12.dp))
+
+                  Text(username, color = WHITE, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                  Text("Jogador PAYSTATION", color = MUTED)
+
+                  Spacer(Modifier.height(22.dp))
+
+                  Text("EDITAR NOME", color = WHITE, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+
+                  OutlinedTextField(
+                      value = name,
+                      onValueChange = { name = it },
+                      modifier = Modifier.fillMaxWidth(),
+                      singleLine = true,
+                      label = { Text("Nome do jogador") }
+                  )
+
+                  Button(
+                      onClick = { onSave(name.trim().ifBlank { "Player" }) },
+                      modifier = Modifier.padding(top = 8.dp),
+                      colors = ButtonDefaults.buttonColors(containerColor = BLUE)
+                  ) {
+                      Text("Salvar perfil", color = BG)
+                  }
+
+                  Spacer(Modifier.height(25.dp))
+
+                  Text("ESTATÍSTICAS", color = WHITE, fontWeight = FontWeight.Bold)
+
+                  Row(
+                      Modifier.fillMaxWidth().padding(top = 12.dp),
+                      horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                      StatCard("JOGOS", games.size.toString(), Modifier.weight(1f))
+                      StatCard("FAVORITOS", games.count { it.favorite }.toString(), Modifier.weight(1f))
+                  }
+              }
+          }
+
+          @Composable
+          private fun StatCard(
+              label: String,
+              value: String,
+              modifier: Modifier = Modifier
+          ) {
+              Column(
+                  modifier.clip(RoundedCornerShape(14.dp))
+                      .background(PANEL)
+                      .padding(16.dp)
+              ) {
+                  Text(value, color = WHITE, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                  Text(label, color = MUTED, fontSize = 10.sp, letterSpacing = 1.sp)
+              }
+          }
+
+          @Composable
+          private fun BottomBar(
+              page: String,
+              home: () -> Unit,
+              library: () -> Unit,
+              profile: () -> Unit,
+              settings: () -> Unit
+          ) {
+              Row(
+                  Modifier.fillMaxWidth()
+                      .background(Color(0xF20D1526))
+                      .navigationBarsPadding()
+                      .padding(horizontal = 12.dp, vertical = 8.dp),
+                  horizontalArrangement = Arrangement.SpaceAround,
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  NavItem(Icons.Default.Home, "Início", page == "home", home)
+                  NavItem(Icons.Default.LibraryAdd, "Biblioteca", page == "library", library)
+                  NavItem(Icons.Default.Person, "Perfil", page == "profile", profile)
+                  NavItem(Icons.Default.Settings, "Ajustes", false, settings)
+              }
+          }
+
+          @Composable
+          private fun NavItem(
+              icon: androidx.compose.ui.graphics.vector.ImageVector,
+              label: String,
+              active: Boolean,
+              onClick: () -> Unit
+          ) {
+              Column(
+                  Modifier.clip(RoundedCornerShape(12.dp))
+                      .clickable { onClick() }
+                      .padding(horizontal = 12.dp, vertical = 6.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                  Icon(icon, null, tint = if (active) BLUE else MUTED, modifier = Modifier.size(21.dp))
+                  Text(label, color = if (active) BLUE else MUTED, fontSize = 10.sp)
+              }
+          }
+
+          @Composable
+          private fun AddGameDialog(
+              onDismiss: () -> Unit,
+              onSave: (String, String, String, String, String) -> Unit
+          ) {
+              var name by remember { mutableStateOf("") }
+              var description by remember { mutableStateOf("") }
+              var packageName by remember { mutableStateOf("") }
+              var cover by remember { mutableStateOf("") }
+              var background by remember { mutableStateOf("") }
+
+              val context = LocalContext.current
+
+              val coverPicker = rememberLauncherForActivityResult(
+                  ActivityResultContracts.OpenDocument()
+              ) { uri: Uri? ->
+                  uri?.let {
+                      try {
+                          context.contentResolver.takePersistableUriPermission(
+                              it,
+                              Intent.FLAG_GRANT_READ_URI_PERMISSION
+                          )
+                      } catch (_: Exception) {}
+
+                      cover = it.toString()
+
+                      if (background.isBlank()) {
+                          background = it.toString()
+                      }
+                  }
+              }
+
+              val backgroundPicker = rememberLauncherForActivityResult(
+                  ActivityResultContracts.OpenDocument()
+              ) { uri: Uri? ->
+                  uri?.let {
+                      try {
+                          context.contentResolver.takePersistableUriPermission(
+                              it,
+                              Intent.FLAG_GRANT_READ_URI_PERMISSION
+                          )
+                      } catch (_: Exception) {}
+
+                      background = it.toString()
+                  }
+              }
+
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  containerColor = PANEL,
+                  title = {
+                      Text("Adicionar jogo", color = WHITE, fontWeight = FontWeight.Bold)
+                  },
+                  text = {
+                      Column(
+                          Modifier.fillMaxWidth()
+                              .heightIn(max = 500.dp)
+                              .verticalScroll(rememberScrollState()),
+                          verticalArrangement = Arrangement.spacedBy(10.dp)
+                      ) {
+                          OutlinedTextField(
+                              name,
+                              { name = it },
+                              label = { Text("Nome do jogo") },
+                              singleLine = true,
+                              modifier = Modifier.fillMaxWidth()
+                          )
+
+                          OutlinedTextField(
+                              description,
+                              { description = it },
+                              label = { Text("Descrição") },
+                              modifier = Modifier.fillMaxWidth(),
+                              minLines = 2
+                          )
+
+                          OutlinedTextField(
+                              packageName,
+                              { packageName = it },
+                              label = { Text("Pacote Android (opcional)") },
+                              placeholder = { Text("com.exemplo.jogo") },
+                              singleLine = true,
+                              modifier = Modifier.fillMaxWidth()
+                          )
+
+                          OutlinedButton(
+                              onClick = { coverPicker.launch(arrayOf("image/*")) },
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Text(
+                                  if (cover.isBlank()) "ESCOLHER CAPA" else "CAPA SELECIONADA",
+                                  color = WHITE
+                              )
+                          }
+
+                          OutlinedButton(
+                              onClick = { backgroundPicker.launch(arrayOf("image/*")) },
+                              modifier = Modifier.fillMaxWidth()
+                          ) {
+                              Text(
+                                  if (background.isBlank()) "ESCOLHER FUNDO" else "FUNDO SELECIONADO",
+                                  color = WHITE
+                              )
+                          }
+
+                          Text(
+                              "Informe o pacote Android de um aplicativo instalado para tentar abri-lo pelo botão Iniciar.",
+                              color = MUTED,
+                              fontSize = 11.sp
+                          )
+                      }
+                  },
+                  confirmButton = {
+                      TextButton(
+                          onClick = {
+                              if (name.isNotBlank()) {
+                                  onSave(
+                                      name.trim(),
+                                      description.trim(),
+                                      cover,
+                                      background,
+                                      packageName.trim()
+                                  )
+                              }
+                          }
+                      ) {
+                          Text("ADICIONAR", color = BLUE)
+                      }
+                  },
+                  dismissButton = {
+                      TextButton(onClick = onDismiss) {
+                          Text("Cancelar", color = MUTED)
+                      }
+                  }
+              )
+          }
+
+          private fun launchGame(context: Context, packageName: String) {
+              if (packageName.isBlank()) {
+                  Toast.makeText(
+                      context,
+                      "Edite o jogo e informe o pacote Android.",
+                      Toast.LENGTH_LONG
+                  ).show()
+                  return
+              }
+
+              try {
+                  val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+
+                  if (intent != null) {
+                      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      context.startActivity(intent)
+                  } else {
+                      Toast.makeText(
+                          context,
+                          "Aplicativo não encontrado ou sem tela de inicialização.",
+                          Toast.LENGTH_LONG
+                      ).show()
+                  }
+              } catch (_: Exception) {
+                  Toast.makeText(
+                      context,
+                      "Não foi possível abrir este aplicativo.",
+                      Toast.LENGTH_LONG
+                  ).show()
+              }
+          }
+          EOF
+
+      - name: Compile APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Publish APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAYSTATION-5-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
