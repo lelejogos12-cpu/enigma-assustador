@@ -1,3 +1,177 @@
+name: ARQUIVO ZERO APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gerar e validar o jogo
+        run: |
+          cat > build.py <<'PY'
+          import base64, hashlib, json, random, os
+          # título | resposta | camadas | registro recuperado
+          RAW = """
+          O servidor acordou|SERVIDOR|c3|2011: a máquina ligou sozinha. Noah jura que o cabo de força estava cortado.
+          O nome na porta|NEXUS|B|O Instituto Nexus estudava como uma lembrança pode ser guardada fora do corpo.
+          O que guardavam|MEMORIA|H|Projeto de 1998: copiar a memória de 30 voluntários para um arquivo.
+          O diretor|VOSS|b|Elias Voss assinou a morte de um voluntário três dias antes de ela acontecer.
+          A pesquisadora|MARA|M|Mara escreveu: o arquivo responde antes da pergunta.
+          Ala leste|CORREDOR|A|A câmera do corredor grava passos com o prédio vazio.
+          O técnico|NOAH|N|Noah admite editar relatórios. Não diz a mando de quem.
+          Sala de observação|ESPELHO|a|O vidro espelhado tinha cadeiras dos dois lados.
+          Sinal de 2011|TRANSMISSAO|f|A transmissão repete uma data que ainda não chegou: a da sua visita.
+          Quem cataloga|ARQUIVISTA|r,B|O Arquivista tem a caligrafia de Mara, mas erra o próprio nome.
+          Relatório 7|ANOMALIA|v:3|A anomalia só altera documentos que alguém está lendo.
+          A presença|OBSERVADOR|g|O Observador não aparece nas fotos. Aparece nas descrições delas.
+          Fita 13|FITA|v:5,H|Na fita, Mara discute com uma gravação de Mara.
+          Duplicata|COPIA|v:7,M|Há dois Noah na folha de pagamento, com o mesmo salário e digitais diferentes.
+          Protocolo|SILENCIO|c11,a,b|Voss ordenou silêncio: o que não é narrado não muda.
+          Sala 11|SALAONZE|v:6|A planta do prédio tem dez salas.
+          Expurgo|APAGADO|v:2,f,H|2003: os nomes sumiram. Os salários continuaram sendo pagos.
+          A denúncia|TRAICAO|a,v:4,B|Mara entregou Voss. Noah entregou Mara. Alguém entregou os dois antes.
+          Perícia|ASSINATURA|v:10,A|Todas as assinaturas foram feitas pela mesma mão, inclusive a sua ficha.
+          A primeira queda|MENTIRA|v:1,c7,N|Não existe registro civil, planta ou imposto. O instituto é um cenário.
+          Cenário|FABRICADO|v:3+7|Os documentos foram escritos para que um leitor acreditasse no instituto.
+          Voluntário zero|PACIENTE|v:5+8,H|Elias Voss era o paciente, não o diretor.
+          Para quem|LEITOR|v:12+2,M|A anomalia precisa de um leitor. Sem leitor, ela dorme.
+          A caixa|CONTENCAO|v:15+4,f,B|O instituto é a jaula: uma história para prender a anomalia dentro dela.
+          Revisões|REESCRITA|v:9+11,a,b|Cada leitor que termina vira um novo funcionário na versão seguinte.
+          O instituto|NUNCAEXISTIU|v:20+18+6|Nexus nunca existiu. A anomalia é real.
+          Contagem|TRINTAEUM|v:4+14+23,r,H|Eram 30 voluntários. A sua sessão é a ficha 31.
+          A ficha 31|VOCE|v:12+23+27,c13,M|Sua ficha já estava preenchida em 1998.
+          Última ordem|LEMBRE|v:7+19+26,f,a,B|Mara deixou uma saída: lembrar de quem eles fingiram ser.
+          1998|NAOTERMINOU|v:1+15+29,f,r,H|1998 não terminou porque alguém ainda está lendo. Digite final no terminal.
+          """
+          P=[l.strip().split('|') for l in RAW.strip().splitlines()]
+          AZ='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+          MO=dict(zip(AZ,".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --..".split()))
+          OM={v:k for k,v in MO.items()}
+          def shift(s,k,d=1): return ''.join(AZ[(AZ.index(c)+d*AZ.index(k[i%len(k)]))%26] for i,c in enumerate(s))
+          def rail(n): return sorted(range(n),key=lambda i:[0,1,2,1][i%4])
+          def run(s,op,key,dec):
+              t=op[0]; d=-1 if dec else 1
+              if t=='c': return shift(s,AZ[int(op[1:])],d)
+              if t=='v': return shift(s,key,d)
+              if t=='a': return s.translate(str.maketrans(AZ,AZ[::-1]))
+              if t=='r': return s[::-1]
+              if t=='f':
+                  o=rail(len(s))
+                  if not dec: return ''.join(s[i] for i in o)
+                  out=['']*len(s)
+                  for c,i in zip(s,o): out[i]=c
+                  return ''.join(out)
+              if t=='g':
+                  if dec: return s
+                  l=list(s); random.Random(1998).shuffle(l); return ''.join(l)
+              if t=='B': return (base64.b64decode(s) if dec else base64.b64encode(s.encode())).decode()
+              if t=='H': return bytes.fromhex(s).decode() if dec else s.encode().hex(' ').upper()
+              if t=='b': return ''.join(chr(int(x,2)) for x in s.split()) if dec else ' '.join(format(ord(c),'08b') for c in s)
+              if t=='A': return ''.join(chr(int(x)) for x in s.split()) if dec else ' '.join(str(ord(c)) for c in s)
+              if t=='N': return ''.join(AZ[int(x)-1] for x in s.split('-')) if dec else '-'.join(str(AZ.index(c)+1) for c in s)
+              if t=='M': return ''.join(OM[x] for x in s.split()) if dec else ' '.join(MO[c] for c in s)
+          NOME={'c':'César','v':'Vigenère','a':'Atbash (alfabeto espelhado)','r':'invertido','f':'cerca de 3 trilhos','g':'anagrama','B':'Base64','H':'hexadecimal','b':'binário','A':'ASCII decimal','N':'A=1','M':'Morse'}
+          data=[]
+          assert len(P)==30
+          for n,(title,ans,ops,story) in enumerate(P,1):
+              ops=ops.split(','); s=ans; keys=[]; steps=[]
+              for op in ops:
+                  refs=[int(x) for x in op[2:].split('+')] if op[0]=='v' else []
+                  assert all(r<n for r in refs)
+                  key=''.join(P[r-1][1] for r in refs); keys+=refs
+                  s=run(s,op,key,False); steps.append((op,key))
+              d=s
+              for op,key in reversed(steps): d=run(d,op,key,True)
+              assert d==ans or (ops==['g'] and sorted(d)==sorted(ans)), n
+              names=' > '.join(NOME[o[0]]+(' '+o[1:] if o[0]=='c' else '') for o in ops)
+              note=''
+              if keys: note='Chave: respostas das fases '+' + '.join(map(str,keys))+', unidas.'
+              data.append(dict(t=title,c=s,h=hashlib.sha256(ans.encode()).hexdigest(),s=story,m=names,k=note,morse=ops[-1]=='M',
+                  tip=[story.split('.')[0]+'.', 'Camadas na ordem de cifragem (desfaça de trás para frente): '+names, 'A resposta começa com '+ans[:2]+' e tem %d letras.'%len(ans)]))
+          html=r'''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARQUIVO ZERO</title><style>
+          :root{--g:#7fd18b;--r:#d4463d;--w:#d9d3c1}*{box-sizing:border-box}
+          body{margin:0;background:#050605;color:var(--w);font:16px/1.6 ui-monospace,Menlo,monospace;padding:14px;max-width:720px;margin:auto}
+          body:after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(#0000 0 2px,#0005 2px 4px)}
+          h1{color:var(--g);font-size:2.4rem;margin:8px 0;animation:g 7s infinite}h2{color:var(--g)}
+          @keyframes g{0%,93%,100%{transform:none;text-shadow:none}95%{transform:translateX(3px);text-shadow:-4px 0 var(--r)}}
+          @keyframes in{from{opacity:0;filter:blur(4px)}}#v{animation:in .6s}
+          button,input{font:inherit;background:#111411;color:var(--w);border:1px solid #394239;padding:10px;margin:3px}
+          button:active{background:var(--g);color:#000}input[type=text]{width:100%}button:disabled{opacity:.35}
+          .box{border-left:3px solid var(--g);background:#0d100d;padding:10px;margin:10px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+          .red{color:var(--r)}canvas{width:100%;background:#000}
+          @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+          </style></head><body><nav id="n"></nav><main id="v"></main><script>
+          const P=__DATA__,$=s=>document.querySelector(s),KEY='az1998';
+          let S={d:0,s:[],e:[],h:{},t:0,log:[],mudo:false,mus:false,vol:.3},raf=0,ac,drone,gain;
+          try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+          const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+          setInterval(()=>{if(!document.hidden){S.t++;save()}},1000);
+          function audio(){if(!ac){ac=new AudioContext();gain=ac.createGain();gain.connect(ac.destination);drone=ac.createGain();drone.connect(ac.destination);for(const f of[55,58.3]){const o=ac.createOscillator();o.frequency.value=f;o.connect(drone);o.start()}}ac.resume();vol()}
+          function vol(){if(!ac)return;gain.gain.value=S.mudo?0:S.vol;drone.gain.value=S.mudo||!S.mus?0:S.vol/4}
+          function beep(f,at=0,len=.08){audio();const o=ac.createOscillator(),t=ac.currentTime+at;o.frequency.value=f;o.connect(gain);o.start(t);o.stop(t+len)}
+          function morse(c){let t=0;for(const x of c){if(x==' '){t+=.3;continue}const l=x=='.'?.1:.3;beep(620,t,l);t+=l+.1}}
+          async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+          const norm=s=>s.normalize('NFD').toUpperCase().replace(/[^A-Z]/g,'');
+          function E(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;$('#v').append(e);return e}
+          function B(txt,fn,off){const b=E('button',txt);b.onclick=()=>{beep(300);fn()};b.disabled=!!off;return b}
+          function type(el,s){let i=0;const f=()=>{el.textContent=s.slice(0,++i);if(i<s.length&&el.isConnected)setTimeout(f,28)};f()}
+          function go(v){cancelAnimationFrame(raf);const m=$('#v');m.replaceWith(m.cloneNode(false));V[v]();scrollTo(0,0)}
+          const SEC={MARA:'Mara: se eu sumir, procurem quem escreve como eu.',NOAH:'Noah: apaguei 14 nomes. Um era o meu.',VOSS:'Voss: não sou diretor. Me deram um crachá.',OBSERVADOR:'Ele lê por cima do seu ombro porque é a sua leitura.',ARQUIVISTA:'Sou o que sobrou de Mara depois da quinta revisão.',1998:'Ficha 31. Data de nascimento: em branco.',2003:'O fechamento foi escrito antes da fundação.',2011:'O servidor não transmite. Ele escuta.',ESPELHO:'Do outro lado do vidro há um teclado.',SILENCIO:'Parar de ler também é uma resposta.'};
+          const CAP=['Corredor B, sem ocupantes','Reunião de equipe','Sala de observação','Transmissão interrompida','Depoimento de Noah','Arquivo morto','Documentário institucional','Câmera 04','Mara, sessão 9','Voss no corredor','Ala demolida','Fita sem rótulo'];
+          const CH=[['Dr. Elias Voss',4,'Diretor. Diz nunca ter entrado na ala leste, onde aparece 40 vezes.',22],['Mara',5,'Pesquisadora. Protegia os voluntários e denunciou todos eles.',29],['Noah',7,'Técnico. Mantém o servidor que afirma ter destruído.',14],['Arquivista',10,'Identidade desconhecida. Organiza o que ainda não aconteceu.',25],['O Observador',12,'Sem rosto e sem data. Surge quando há leitura.',23]];
+          const END={publicar:['Você publica tudo. Milhares leem. A anomalia agradece.',0],apagar:['Você apaga o arquivo. Na tela limpa: ficha 32.',0],ficar:['Você assume o lugar do Arquivista. Alguém precisa esconder as pistas.',5],libertar:['Você devolve os 30 nomes. Eles acordam sem lembrar de você.',8],zero:['FINAL VERDADEIRO. Você conta a história sem terminá-la. Sem última página, a anomalia espera para sempre, e 1998 pode enfim passar.',10]};
+          const V={
+          home(){E('h1','ARQUIVO ZERO');E('p','1998 não terminou');type(E('p','','red'),'VOCÊ NÃO DEVERIA TER ACESSO A ISTO.');E('div','SE VOCÊ ESTÁ LENDO ISTO, SIGNIFICA QUE ELES ENCONTRARAM O SERVIDOR.','box');B('INICIAR INVESTIGAÇÃO',()=>go('fase'))},
+          fase(n=Math.min(S.d,29)){const p=P[n];E('h2','Fase '+(n+1)+'/30: '+p.t).style.color=`hsl(${130-n*4},50%,60%)`;E('div',p.c,'box');if(n<10)E('p','Método: '+p.m);else if(n<20)E('p','Camadas: '+p.m);if(p.k)E('p',p.k);if(p.morse)B('Ouvir sinal',()=>morse(p.c));
+           if(n<S.d){E('div',p.s,'box')}else{const i=E('input');i.type='text';i.placeholder='Resposta';const r=E('p','','red');
+           B('Validar',async()=>{if(await sha(norm(i.value))==p.h){S.d++;S.log.push('Fase '+(n+1)+': '+norm(i.value));save();[440,660,880].forEach((f,k)=>beep(f,k*.12));go('docs')}else{r.textContent='ACESSO NEGADO';beep(90,0,.3)}});
+           B('Dica',()=>{const k=S.h[n]||0;S.h[n]=Math.min(k+1,3);save();E('div',p.tip.slice(0,S.h[n]).join('\n'),'box')})}
+           E('p');for(let k=0;k<=Math.min(S.d,29);k++)B(String(k+1),()=>{go('home');$('#v').textContent='';V.fase(k)})},
+          docs(){E('h2','Documentos');if(!S.d)E('p','Nenhum arquivo recuperado. Resolva a fase 1.');P.slice(0,S.d).map((p,i)=>E('div','REG-'+(i+1)+' | '+p.t+'\n'+p.s,'box')).reverse().forEach(e=>$('#v').append(e));
+           E('h2','Dossiês');CH.forEach(c=>{if(S.d>=c[1])E('div',c[0]+'\n'+c[2]+(S.d>=c[3]?'\nRevisado: '+P[c[3]-1].s:'\n[trecho censurado]'),'box')});
+           E('h2','Arquivos corrompidos');Object.keys(SEC).forEach(k=>E('div',S.s.includes(k)?SEC[k]:'▓▓▓▒▒░ '+btoa('perdido'),'box'))},
+          midia(){E('h2','Transmissões');CAP.forEach((c,i)=>B('REG '+(i+1)+': '+c,()=>play(i),S.d<i*2))},
+          term(){E('h2','Terminal');const o=E('div','Digite help','box'),i=E('input');i.type='text';i.autocapitalize='off';i.onkeydown=e=>{if(e.key=='Enter'){o.textContent+='\n> '+i.value+'\n'+cmd(i.value.trim());i.value='';i.scrollIntoView()}};i.focus()},
+          prog(){E('h2','Progresso');const pr=E('progress');pr.max=30;pr.value=S.d;E('p',`${S.d}/30 fases, ${S.s.length}/10 segredos, ${S.e.length}/5 finais, ${Math.floor(S.t/60)} min`);
+           [['Primeiro acesso',S.d>0],['Dez registros',S.d>=10],['A mentira',S.d>=20],['1998',S.d>=30],['Curioso',S.s.length>=5],['Arquivo completo',S.s.length==10],['Sem dicas até a 10',S.d>=10&&!Object.keys(S.h).some(k=>k<10)],['Todos os finais',S.e.length==5]].forEach(a=>E('div',(a[1]?'◆ ':'◇ ')+a[0]));E('div',S.log.join('\n'),'box')},
+          cfg(){E('h2','Configurações');E('p','Volume');const r=E('input');r.type='range';r.max=1;r.step=.05;r.value=S.vol;r.oninput=()=>{S.vol=+r.value;audio();save()};
+           B('Música: '+(S.mus?'ligada':'desligada'),()=>{S.mus=!S.mus;audio();save();go('cfg')});B('Silencioso: '+(S.mudo?'sim':'não'),()=>{S.mudo=!S.mudo;audio();save();go('cfg')});
+           B('Reiniciar investigação',()=>B('Confirmar: apagar tudo',()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()}))}};
+          function cmd(t){const[c,a]=t.toLowerCase().split(/\s+/),k=(c||'').toUpperCase(),d=S.d;
+           if(SEC[k]){if(!S.s.includes(k)){S.s.push(k);save()}return 'ARQUIVO SECRETO: '+SEC[k]}
+           const lock='bloqueado: investigação insuficiente';
+           const R={help:'help ls whoami access archive records decrypt signal connect identity root',ls:'docs/ '+(d>9?'midia/ .oculto/':'midia/'),whoami:d<28?'visitante':'voluntário 31',access:d<3?lock:'nível '+Math.floor(d/3),archive:d+' registros recuperados',records:d<6?lock:'12 fitas. Olhe os quadros até o fim.',decrypt:'ferramenta danificada. Use papel.',signal:d<9?lock:'... --- ...',connect:d<15?lock:'conectado a 1998. Alguém digita junto.',identity:d<28?lock:'ficha 31: você',root:d<20?lock:'não existe administrador. Só leitores.','.oculto':'nomes de pessoas e anos também são comandos'};
+           if(c=='final'){if(d<30)return lock;const f=END[a];if(!f)return 'final publicar | apagar | ficar | ?';if(S.s.length<f[1])return 'faltam segredos ('+S.s.length+'/'+f[1]+')';if(!S.e.includes(a)){S.e.push(a);save()}
+            return f[0]+(S.e.length>1&&S.s.length>=8?'\nOutras palavras: libertar, zero':'')}
+           return R[c]||'comando desconhecido'}
+          function play(i){go('home');const m=$('#v');m.textContent='';E('h2','REG '+(i+1)+': '+CAP[i]);const c=E('canvas'),x=c.getContext('2d');c.width=320;c.height=200;let t=0,on=true,last=0;
+           const r=E('input');r.type='range';r.max=40;r.step=.1;r.value=0;r.style.width='100%';r.oninput=()=>t=+r.value;
+           B('Play / Pausa',()=>on=!on);B('Tela cheia',()=>c.requestFullscreen&&c.requestFullscreen());B('Voltar',()=>go('midia'));
+           const hid=Object.keys(SEC)[i],line=(a,b,p,q)=>{x.beginPath();x.moveTo(a,b);x.lineTo(p,q);x.stroke()};
+           const f=now=>{const dt=Math.min((now-last)/1000,.1);last=now;if(on){t=(t+dt)%40;r.value=t}
+            x.fillStyle='#0b0f0b';x.fillRect(0,0,320,200);x.strokeStyle='#4d6b52';
+            const k=i%3;if(k==0){for(const[a,b]of[[0,0],[320,0],[0,200],[320,200]])line(a,b,160,90);for(let j=1;j<5;j++){const w=j*j*9;x.strokeRect(160-w,90-w*.55,w*2,w*1.1)}}
+            else if(k==1){x.strokeRect(30,30,260,100);for(let j=0;j<4;j++){x.strokeRect(45+j*65,140,35,45);x.beginPath();x.arc(62+j*65,120,12,0,7);x.stroke()}}
+            else{for(let j=0;j<9;j++)x.strokeRect(20+(j%3)*100,20+Math.floor(j/3)*55,80,45)}
+            if(t>18){x.fillStyle='#000c';x.beginPath();x.ellipse(160+(t-18)*2,100,9,28,0,0,7);x.fill()}
+            for(let j=0;j<250;j++){x.fillStyle='#ffffff18';x.fillRect(Math.random()*320,Math.random()*200,2,1)}
+            x.font='11px monospace';x.fillStyle='#d9d3c1';x.fillText('REC 14/11/1998 03:'+String(10+i)+':'+String(t|0).padStart(2,'0'),8,14);
+            x.fillText(t<20?CAP[i]:(S.d>=i*2+2?P[i*2+1].s.slice(0,48):'sinal degradado'),8,194);
+            if(hid&&t>31&&t<35){x.fillStyle='#d9d3c166';x.fillText('> '+hid,230,60)}
+            raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)}
+          [['Início','home'],['Investigar','fase'],['Arquivos','docs'],['Terminal','term'],['Transmissões','midia'],['Progresso','prog'],['Configurações','cfg']].forEach(([a,v])=>{const b=document.createElement('button');b.textContent=a;b.onclick=()=>{audio();go(v)};$('#n').append(b)});
+          go('home');
+          </script></body></html>'''
+          os.makedirs('site',exist_ok=True)
+          open('site/index.html','w').write(html.replace('__DATA__',json.dumps(data,ensure_ascii=False)))
+          open('app.js','w').write(open('site/index.html').read().split('<script>')[1].split('</script>')[0])
+          print('30 enigmas validados')
+          PY
+          python3 build.py
+          node --check app.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
